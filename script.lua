@@ -1,5 +1,5 @@
 -- CoderScripts Hub | Prison RP (Place ID: 81223687051453)
--- UI Style: Material 3 / Material You (Dark AMOLED) with Fluid M3 Animations & Full Unload
+-- UI Style: Material 3 / Material You (Dark AMOLED) with Fluid M3 Animations, Expand/Shrink Resize & Full Unload
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,10 +9,21 @@ local Workspace = game:GetService("Workspace")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
 
 -- Configuration & State
 local Config = {
-    KillAura = { Enabled = false, Range = 18, Delay = 0.15, Key = nil },
+    Combat = {
+        AimAssistEnabled = false,
+        AimFov = 120,
+        AimSmoothness = 0.22,
+        AimHitPart = "Head",
+        AimKey = nil,
+        TriggerBotEnabled = false,
+        TriggerDelay = 0.06,
+        TriggerMaxDist = 250,
+        TriggerKey = nil
+    },
     Esp = {
         Enabled = false,
         Dealers = true,
@@ -28,6 +39,16 @@ local Config = {
         JumpPower = 85,
         JumpKey = nil
     }
+}
+
+-- Window Size Constraints (Expand & Shrink)
+local WindowLimits = {
+    DefaultWidth = 520,
+    DefaultHeight = 360,
+    MinWidth = 340,
+    MinHeight = 220,
+    MaxWidth = 960,
+    MaxHeight = 720
 }
 
 -- Material 3 Dark Theme Palette
@@ -93,6 +114,12 @@ local function TrackConnection(conn)
     return conn
 end
 
+TrackConnection(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    if Workspace.CurrentCamera then
+        Camera = Workspace.CurrentCamera
+    end
+end))
+
 local function DestroyEspEntry(model)
     local entry = ActiveEspObjects[model]
     if not entry then return end
@@ -126,8 +153,8 @@ local KeybindCallbacks = {}
 -- Main Window (Material 3 Card)
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 520, 0, 360)
-MainFrame.Position = UDim2.new(0.5, -260, 0.5, -180)
+MainFrame.Size = UDim2.new(0, WindowLimits.DefaultWidth, 0, WindowLimits.DefaultHeight)
+MainFrame.Position = UDim2.new(0.5, -WindowLimits.DefaultWidth * 0.5, 0.5, -WindowLimits.DefaultHeight * 0.5)
 MainFrame.BackgroundColor3 = Theme.Background
 MainFrame.BackgroundTransparency = 0
 MainFrame.BorderSizePixel = 0
@@ -150,12 +177,16 @@ MainStroke.Thickness = 1
 MainStroke.Transparency = 0.5
 MainStroke.Parent = MainFrame
 
+local isResizing = false
+
 -- Full Unload Function (Close Button)
 local function CloseScriptCompletely()
     if ScriptClosed then return end
     ScriptClosed = true
+    isResizing = false
 
-    Config.KillAura.Enabled = false
+    Config.Combat.AimAssistEnabled = false
+    Config.Combat.TriggerBotEnabled = false
     Config.Esp.Enabled = false
     Config.Movement.SpeedEnabled = false
     Config.Movement.JumpEnabled = false
@@ -181,7 +212,7 @@ local function CloseScriptCompletely()
     PlayTween(MainScale, Motion.Accelerate, { Scale = 0.88 })
     PlayTween(MainStroke, Motion.Accelerate, { Transparency = 1 })
     local closeTween = PlayTween(MainFrame, Motion.Accelerate, {
-        Position = UDim2.new(0.5, -260, 0.5, -158),
+        Position = UDim2.new(MainFrame.Position.X.Scale, MainFrame.Position.X.Offset, MainFrame.Position.Y.Scale, MainFrame.Position.Y.Offset + 22),
         BackgroundTransparency = 1
     })
 
@@ -205,13 +236,16 @@ local function SetGuiVisible(visible)
     isAnimatingGui = true
     isGuiOpen = visible
 
+    local curX = MainFrame.Position.X.Offset
+    local curY = MainFrame.Position.Y.Offset
+
     if visible then
         MainFrame.Visible = true
-        MainFrame.Position = UDim2.new(0.5, -260, 0.5, -156)
+        MainFrame.Position = UDim2.new(0.5, curX, 0.5, curY + 24)
         MainScale.Scale = 0.90
         MainStroke.Transparency = 1
         PlayTween(MainScale, Motion.Expressive, { Scale = 1 })
-        PlayTween(MainFrame, Motion.Expressive, { Position = UDim2.new(0.5, -260, 0.5, -180) })
+        PlayTween(MainFrame, Motion.Expressive, { Position = UDim2.new(0.5, curX, 0.5, curY) })
         local t = PlayTween(MainStroke, Motion.Decelerate, { Transparency = 0.5 })
         if t then
             t.Completed:Connect(function()
@@ -223,7 +257,7 @@ local function SetGuiVisible(visible)
     else
         PlayTween(MainScale, Motion.Accelerate, { Scale = 0.92 })
         PlayTween(MainStroke, Motion.Accelerate, { Transparency = 1 })
-        local t = PlayTween(MainFrame, Motion.Accelerate, { Position = UDim2.new(0.5, -260, 0.5, -162) })
+        local t = PlayTween(MainFrame, Motion.Accelerate, { Position = UDim2.new(0.5, curX, 0.5, curY + 18) })
         if t then
             t.Completed:Connect(function()
                 if not isGuiOpen and not ScriptClosed then
@@ -241,9 +275,11 @@ end
 -- Initial Entrance Animation
 task.defer(function()
     if ScriptClosed then return end
-    MainFrame.Position = UDim2.new(0.5, -260, 0.5, -154)
+    local baseX = -WindowLimits.DefaultWidth * 0.5
+    local baseY = -WindowLimits.DefaultHeight * 0.5
+    MainFrame.Position = UDim2.new(0.5, baseX, 0.5, baseY + 26)
     PlayTween(MainScale, Motion.Expressive, { Scale = 1 })
-    PlayTween(MainFrame, Motion.Expressive, { Position = UDim2.new(0.5, -260, 0.5, -180) })
+    PlayTween(MainFrame, Motion.Expressive, { Position = UDim2.new(0.5, baseX, 0.5, baseY) })
 end)
 
 -- Top App Bar
@@ -301,12 +337,12 @@ TitleLabel.BackgroundTransparency = 1
 TitleLabel.Parent = TopBar
 
 local SubTitleLabel = Instance.new("TextLabel")
-SubTitleLabel.Text = "Prison RP • RightShift to Toggle"
+SubTitleLabel.Text = "Prison RP • RightShift"
 SubTitleLabel.Font = Enum.Font.Gotham
 SubTitleLabel.TextSize = 12
 SubTitleLabel.TextColor3 = Theme.TextSecondary
 SubTitleLabel.TextXAlignment = Enum.TextXAlignment.Right
-SubTitleLabel.Position = UDim2.new(0.5, -24, 0, 0)
+SubTitleLabel.Position = UDim2.new(0.5, -18, 0, 0)
 SubTitleLabel.Size = UDim2.new(0.5, 0, 1, 0)
 SubTitleLabel.BackgroundTransparency = 1
 SubTitleLabel.Parent = TopBar
@@ -339,6 +375,99 @@ NavLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 NavLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 NavLayout.Padding = UDim.new(0, 12)
 NavLayout.Parent = NavBar
+
+-- Resize Grip Handle (Bottom-Right Corner, Expand & Shrink)
+local ResizeGrip = Instance.new("TextButton")
+ResizeGrip.Name = "ResizeGrip"
+ResizeGrip.Size = UDim2.new(0, 24, 0, 24)
+ResizeGrip.Position = UDim2.new(1, -26, 1, -26)
+ResizeGrip.BackgroundColor3 = Theme.SurfaceHigh
+ResizeGrip.BackgroundTransparency = 0.2
+ResizeGrip.Text = "⤡"
+ResizeGrip.Font = Enum.Font.GothamBold
+ResizeGrip.TextSize = 13
+ResizeGrip.TextColor3 = Theme.TextSecondary
+ResizeGrip.AutoButtonColor = false
+ResizeGrip.ZIndex = 10
+ResizeGrip.Parent = MainFrame
+
+local ResizeCorner = Instance.new("UICorner")
+ResizeCorner.CornerRadius = UDim.new(0, 8)
+ResizeCorner.Parent = ResizeGrip
+
+local ResizeScale = Instance.new("UIScale")
+ResizeScale.Scale = 1
+ResizeScale.Parent = ResizeGrip
+
+local resizeStartMouse = Vector2.zero
+local resizeStartSize = Vector2.zero
+
+local function ApplyWindowSizeSmooth(targetW, targetH)
+    local clampedW = math.clamp(targetW, WindowLimits.MinWidth, WindowLimits.MaxWidth)
+    local clampedH = math.clamp(targetH, WindowLimits.MinHeight, WindowLimits.MaxHeight)
+    PlayTween(MainFrame, Motion.Decelerate, {
+        Size = UDim2.new(0, clampedW, 0, clampedH)
+    })
+end
+
+ResizeGrip.MouseEnter:Connect(function()
+    if ScriptClosed then return end
+    PlayTween(ResizeGrip, Motion.Snap, { BackgroundColor3 = Theme.SecondaryContainer, TextColor3 = Theme.Primary, BackgroundTransparency = 0 })
+    PlayTween(ResizeScale, Motion.Snap, { Scale = 1.08 })
+end)
+
+ResizeGrip.MouseLeave:Connect(function()
+    if ScriptClosed or isResizing then return end
+    PlayTween(ResizeGrip, Motion.Snap, { BackgroundColor3 = Theme.SurfaceHigh, TextColor3 = Theme.TextSecondary, BackgroundTransparency = 0.2 })
+    PlayTween(ResizeScale, Motion.Snap, { Scale = 1.0 })
+end)
+
+-- Double-click grip toggles between Compact (Min) and Expanded/Default size
+local lastGripClick = 0
+ResizeGrip.InputBegan:Connect(function(input)
+    if ScriptClosed then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        local now = os.clock()
+        if now - lastGripClick <= 0.28 then
+            lastGripClick = 0
+            local curSize = MainFrame.AbsoluteSize
+            if curSize.X <= WindowLimits.MinWidth + 20 or curSize.Y <= WindowLimits.MinHeight + 20 then
+                ApplyWindowSizeSmooth(WindowLimits.DefaultWidth, WindowLimits.DefaultHeight)
+            else
+                ApplyWindowSizeSmooth(WindowLimits.MinWidth, WindowLimits.MinHeight)
+            end
+            return
+        end
+        lastGripClick = now
+
+        isResizing = true
+        MainFrame.Draggable = false
+        resizeStartMouse = Vector2.new(input.Position.X, input.Position.Y)
+        resizeStartSize = MainFrame.AbsoluteSize
+        PlayTween(ResizeGrip, Motion.Snap, { BackgroundColor3 = Theme.SecondaryContainer, TextColor3 = Theme.Primary, BackgroundTransparency = 0 })
+    end
+end)
+
+TrackConnection(UserInputService.InputChanged:Connect(function(input)
+    if ScriptClosed or not isResizing then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = Vector2.new(input.Position.X, input.Position.Y) - resizeStartMouse
+        local newW = math.clamp(resizeStartSize.X + delta.X, WindowLimits.MinWidth, WindowLimits.MaxWidth)
+        local newH = math.clamp(resizeStartSize.Y + delta.Y, WindowLimits.MinHeight, WindowLimits.MaxHeight)
+        MainFrame.Size = UDim2.new(0, newW, 0, newH)
+    end
+end))
+
+TrackConnection(UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and isResizing then
+        isResizing = false
+        if not ScriptClosed then
+            MainFrame.Draggable = true
+            PlayTween(ResizeGrip, Motion.Snap, { BackgroundColor3 = Theme.SurfaceHigh, TextColor3 = Theme.TextSecondary, BackgroundTransparency = 0.2 })
+            PlayTween(ResizeScale, Motion.Snap, { Scale = 1.0 })
+        end
+    end
+end))
 
 -- UI Helper Functions
 local Pages = {}
@@ -439,7 +568,7 @@ end
 local function CreateNavTab(name, isDefault)
     local btn = Instance.new("TextButton")
     btn.Name = name .. "Tab"
-    btn.Size = UDim2.new(0, 145, 0, 38)
+    btn.Size = UDim2.new(0.31, 0, 0, 38)
     btn.BackgroundColor3 = isDefault and Theme.SecondaryContainer or Theme.SurfaceContainer
     btn.Text = name
     btn.Font = Enum.Font.GothamSemibold
@@ -755,13 +884,25 @@ CreateNavTab("Combat", true)
 CreateNavTab("Visuals", false)
 CreateNavTab("Player", false)
 
--- Populate Combat Tab
-AddToggle(CombatPage, "KillAura", "KillAura", "Автоматически атакует ближайшие цели", false, function(v)
-    Config.KillAura.Enabled = v
+-- Populate Combat Tab (AimAssist & TriggerBot)
+AddToggle(CombatPage, "AimAssist", "AimAssist", "Плавное доведение камеры на ближайшую цель в FOV", false, function(v)
+    Config.Combat.AimAssistEnabled = v
 end)
 
-AddSlider(CombatPage, "Радиус KillAura (Studs)", 5, 35, 18, function(v)
-    Config.KillAura.Range = v
+AddSlider(CombatPage, "FOV AimAssist (px)", 30, 360, 120, function(v)
+    Config.Combat.AimFov = v
+end)
+
+AddSlider(CombatPage, "Плавность AimAssist (%)", 5, 100, 22, function(v)
+    Config.Combat.AimSmoothness = math.clamp(v / 100, 0.05, 1)
+end)
+
+AddToggle(CombatPage, "TriggerBot", "TriggerBot", "Автоматически стреляет при наведении прицела на цель", false, function(v)
+    Config.Combat.TriggerBotEnabled = v
+end)
+
+AddSlider(CombatPage, "Задержка TriggerBot (ms)", 10, 400, 60, function(v)
+    Config.Combat.TriggerDelay = v / 1000
 end)
 
 -- Populate Visuals Tab
@@ -846,7 +987,7 @@ TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
 end))
 
 -- ==========================================
--- CORE LOGIC: KillAura, ESP, Movement
+-- CORE LOGIC: AimAssist, TriggerBot, ESP, Movement
 -- ==========================================
 
 -- 1. Movement Loop (Speed & Jump)
@@ -865,54 +1006,97 @@ TrackConnection(RunService.Heartbeat:Connect(function()
     end
 end))
 
--- 2. KillAura Loop
+-- Helper: Get best target part near screen center for AimAssist
+local function GetBestAimTarget()
+    if not Camera then return nil end
+    local viewportSize = Camera.ViewportSize
+    local screenCenter = Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
+
+    local bestPart = nil
+    local bestDist = Config.Combat.AimFov
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local char = plr.Character
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local targetPart = char:FindFirstChild(Config.Combat.AimHitPart)
+                or char:FindFirstChild("Head")
+                or char:FindFirstChild("HumanoidRootPart")
+
+            if hum and hum.Health > 0 and targetPart and not char:FindFirstChildOfClass("ForceField") then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                if onScreen and screenPos.Z > 0 then
+                    local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+                    if dist2D <= bestDist then
+                        bestDist = dist2D
+                        bestPart = targetPart
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPart
+end
+
+-- 2. AimAssist Render Loop
+TrackConnection(RunService.RenderStepped:Connect(function()
+    if ScriptClosed or not Config.Combat.AimAssistEnabled or not Camera then return end
+    if (isGuiOpen or isResizing) and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+        return
+    end
+
+    local targetPart = GetBestAimTarget()
+    if targetPart then
+        local camPos = Camera.CFrame.Position
+        local desiredCFrame = CFrame.lookAt(camPos, targetPart.Position)
+        Camera.CFrame = Camera.CFrame:Lerp(desiredCFrame, Config.Combat.AimSmoothness)
+    end
+end))
+
+-- 3. TriggerBot Loop (Raycast from screen center / mouse)
 task.spawn(function()
-    while not ScriptClosed and task.wait(Config.KillAura.Delay) do
+    local lastShotTime = 0
+    while not ScriptClosed and task.wait(0.02) do
         if ScriptClosed then break end
-        if not Config.KillAura.Enabled then continue end
+        if not Config.Combat.TriggerBotEnabled or not Camera then continue end
+
+        local now = os.clock()
+        if now - lastShotTime < Config.Combat.TriggerDelay then continue end
 
         local myChar = LocalPlayer.Character
-        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        if not myRoot then continue end
+        if not myChar then continue end
 
         local tool = myChar:FindFirstChildOfClass("Tool")
+        if not tool then continue end
 
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if ScriptClosed then break end
-            if plr ~= LocalPlayer and plr.Character then
-                local targetRoot = plr.Character:FindFirstChild("HumanoidRootPart")
-                local targetHum = plr.Character:FindFirstChildOfClass("Humanoid")
+        local mouseLoc = UserInputService:GetMouseLocation()
+        local unitRay = Camera:ViewportPointToRay(mouseLoc.X, mouseLoc.Y)
 
-                if targetRoot and targetHum and targetHum.Health > 0 then
-                    local dist = (myRoot.Position - targetRoot.Position).Magnitude
-                    if dist <= Config.KillAura.Range then
-                        if tool then
-                            tool:Activate()
-                        end
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { myChar }
 
-                        local handle = tool and tool:FindFirstChild("Handle")
-                        if handle and firetouchinterest then
-                            firetouchinterest(handle, targetRoot, 0)
-                            firetouchinterest(handle, targetRoot, 1)
-                        end
+        local result = Workspace:Raycast(unitRay.Origin, unitRay.Direction * Config.Combat.TriggerMaxDist, params)
+        if result and result.Instance then
+            local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
+            if hitModel and hitModel ~= myChar then
+                local targetPlr = Players:GetPlayerFromCharacter(hitModel)
+                local targetHum = hitModel:FindFirstChildOfClass("Humanoid")
+                local hasForceField = hitModel:FindFirstChildOfClass("ForceField") ~= nil
 
-                        local hitRemote = (tool and tool:FindFirstChildWhichIsA("RemoteEvent", true))
-                            or game:GetService("ReplicatedStorage"):FindFirstChild("MeleeEvent", true)
-                            or game:GetService("ReplicatedStorage"):FindFirstChild("DamageEvent", true)
-
-                        if hitRemote and hitRemote:IsA("RemoteEvent") then
-                            pcall(function()
-                                hitRemote:FireServer(targetHum, targetRoot)
-                            end)
-                        end
-                    end
+                if targetPlr and targetPlr ~= LocalPlayer and targetHum and targetHum.Health > 0 and not hasForceField then
+                    lastShotTime = now
+                    pcall(function()
+                        tool:Activate()
+                    end)
                 end
             end
         end
     end
 end)
 
--- 3. Optimized ESP System (No Workspace:GetDescendants() stutter, safe Highlight budget)
+-- 4. Optimized ESP System (No Workspace:GetDescendants() stutter, safe Highlight budget)
 local EspFolder = Instance.new("Folder")
 EspFolder.Name = "CoderScripts_ESP"
 EspFolder.Parent = GuiParent
