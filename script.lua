@@ -1,5 +1,5 @@
 -- CoderScripts Hub | Prison RP (Place ID: 81223687051453)
--- UI Style: Material 3 / Material You (Dark AMOLED)
+-- UI Style: Material 3 / Material You (Dark AMOLED) with Fluid M3 Animations & Full Unload
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,7 +9,6 @@ local Workspace = game:GetService("Workspace")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
-local Mouse = LocalPlayer:GetMouse()
 
 -- Configuration & State
 local Config = {
@@ -33,12 +32,15 @@ local Config = {
 
 -- Material 3 Dark Theme Palette
 local Theme = {
-    Background = Color3.fromRGB(10, 10, 12),        -- Deep Black / Surface
-    SurfaceContainer = Color3.fromRGB(22, 22, 26),  -- Card Surface
-    SurfaceHigh = Color3.fromRGB(34, 34, 40),       -- Active / Hover Surface
-    Primary = Color3.fromRGB(208, 188, 255),        -- M3 Dynamic Purple
+    Background = Color3.fromRGB(10, 10, 12),
+    SurfaceContainer = Color3.fromRGB(22, 22, 26),
+    SurfaceHigh = Color3.fromRGB(34, 34, 40),
+    Primary = Color3.fromRGB(208, 188, 255),
     OnPrimary = Color3.fromRGB(56, 30, 114),
     SecondaryContainer = Color3.fromRGB(74, 68, 88),
+    CloseBg = Color3.fromRGB(58, 24, 28),
+    CloseHover = Color3.fromRGB(92, 32, 38),
+    CloseText = Color3.fromRGB(255, 180, 171),
     TextPrimary = Color3.fromRGB(230, 225, 229),
     TextSecondary = Color3.fromRGB(147, 143, 153),
     Outline = Color3.fromRGB(73, 69, 79),
@@ -49,10 +51,29 @@ local Theme = {
     }
 }
 
+-- Material 3 Motion Curves
+local Motion = {
+    Expressive = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+    Decelerate = TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+    Accelerate = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+    Snap = TweenInfo.new(0.14, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+    TabSlide = TweenInfo.new(0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+}
+
+local function PlayTween(obj, info, props)
+    if not obj or not obj.Parent then return nil end
+    local tween = TweenService:Create(obj, info, props)
+    tween:Play()
+    return tween
+end
+
 -- Cleanup existing instance
 local GuiParent = (gethui and gethui()) or CoreGui
 if GuiParent:FindFirstChild("CoderScripts_M3") then
     GuiParent:FindFirstChild("CoderScripts_M3"):Destroy()
+end
+if GuiParent:FindFirstChild("CoderScripts_ESP") then
+    GuiParent:FindFirstChild("CoderScripts_ESP"):Destroy()
 end
 
 -- Create ScreenGui
@@ -61,6 +82,41 @@ ScreenGui.Name = "CoderScripts_M3"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = GuiParent
+
+-- Lifecycle & Cleanup Registry
+local Connections = {}
+local ScriptClosed = false
+local ActiveEspObjects = {}
+
+local function TrackConnection(conn)
+    table.insert(Connections, conn)
+    return conn
+end
+
+local function DestroyEspEntry(model)
+    local entry = ActiveEspObjects[model]
+    if not entry then return end
+    if entry.Highlight then entry.Highlight:Destroy() end
+    if entry.Billboard then entry.Billboard:Destroy() end
+    ActiveEspObjects[model] = nil
+end
+
+local function ClearAllEsp()
+    for model in pairs(ActiveEspObjects) do
+        DestroyEspEntry(model)
+    end
+end
+
+local function RestoreMovement()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        pcall(function()
+            hum.WalkSpeed = 16
+            hum.JumpPower = 50
+        end)
+    end
+end
 
 -- Keybind System State
 local HoveredFeature = nil
@@ -73,10 +129,16 @@ MainFrame.Name = "MainFrame"
 MainFrame.Size = UDim2.new(0, 520, 0, 360)
 MainFrame.Position = UDim2.new(0.5, -260, 0.5, -180)
 MainFrame.BackgroundColor3 = Theme.Background
+MainFrame.BackgroundTransparency = 0
 MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
 MainFrame.Active = true
 MainFrame.Draggable = true
 MainFrame.Parent = ScreenGui
+
+local MainScale = Instance.new("UIScale")
+MainScale.Scale = 0.92
+MainScale.Parent = MainFrame
 
 local MainCorner = Instance.new("UICorner")
 MainCorner.CornerRadius = UDim.new(0, 24)
@@ -88,6 +150,102 @@ MainStroke.Thickness = 1
 MainStroke.Transparency = 0.5
 MainStroke.Parent = MainFrame
 
+-- Full Unload Function (Close Button)
+local function CloseScriptCompletely()
+    if ScriptClosed then return end
+    ScriptClosed = true
+
+    Config.KillAura.Enabled = false
+    Config.Esp.Enabled = false
+    Config.Movement.SpeedEnabled = false
+    Config.Movement.JumpEnabled = false
+    HoveredFeature = nil
+    BindingTarget = nil
+    table.clear(KeybindCallbacks)
+
+    for _, conn in ipairs(Connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(Connections)
+
+    ClearAllEsp()
+    RestoreMovement()
+
+    local espFolder = GuiParent:FindFirstChild("CoderScripts_ESP")
+    if espFolder then
+        espFolder:Destroy()
+    end
+
+    PlayTween(MainScale, Motion.Accelerate, { Scale = 0.88 })
+    PlayTween(MainStroke, Motion.Accelerate, { Transparency = 1 })
+    local closeTween = PlayTween(MainFrame, Motion.Accelerate, {
+        Position = UDim2.new(0.5, -260, 0.5, -158),
+        BackgroundTransparency = 1
+    })
+
+    if closeTween then
+        closeTween.Completed:Connect(function()
+            if ScreenGui and ScreenGui.Parent then
+                ScreenGui:Destroy()
+            end
+        end)
+    elseif ScreenGui and ScreenGui.Parent then
+        ScreenGui:Destroy()
+    end
+end
+
+-- Window Open / Close Animation Controller (RightShift)
+local isGuiOpen = true
+local isAnimatingGui = false
+
+local function SetGuiVisible(visible)
+    if ScriptClosed or isAnimatingGui or isGuiOpen == visible then return end
+    isAnimatingGui = true
+    isGuiOpen = visible
+
+    if visible then
+        MainFrame.Visible = true
+        MainFrame.Position = UDim2.new(0.5, -260, 0.5, -156)
+        MainScale.Scale = 0.90
+        MainStroke.Transparency = 1
+        PlayTween(MainScale, Motion.Expressive, { Scale = 1 })
+        PlayTween(MainFrame, Motion.Expressive, { Position = UDim2.new(0.5, -260, 0.5, -180) })
+        local t = PlayTween(MainStroke, Motion.Decelerate, { Transparency = 0.5 })
+        if t then
+            t.Completed:Connect(function()
+                isAnimatingGui = false
+            end)
+        else
+            isAnimatingGui = false
+        end
+    else
+        PlayTween(MainScale, Motion.Accelerate, { Scale = 0.92 })
+        PlayTween(MainStroke, Motion.Accelerate, { Transparency = 1 })
+        local t = PlayTween(MainFrame, Motion.Accelerate, { Position = UDim2.new(0.5, -260, 0.5, -162) })
+        if t then
+            t.Completed:Connect(function()
+                if not isGuiOpen and not ScriptClosed then
+                    MainFrame.Visible = false
+                end
+                isAnimatingGui = false
+            end)
+        else
+            MainFrame.Visible = false
+            isAnimatingGui = false
+        end
+    end
+end
+
+-- Initial Entrance Animation
+task.defer(function()
+    if ScriptClosed then return end
+    MainFrame.Position = UDim2.new(0.5, -260, 0.5, -154)
+    PlayTween(MainScale, Motion.Expressive, { Scale = 1 })
+    PlayTween(MainFrame, Motion.Expressive, { Position = UDim2.new(0.5, -260, 0.5, -180) })
+end)
+
 -- Top App Bar
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
@@ -95,14 +253,50 @@ TopBar.Size = UDim2.new(1, 0, 0, 52)
 TopBar.BackgroundTransparency = 1
 TopBar.Parent = MainFrame
 
+-- Top-Left Close Button
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Name = "CloseButton"
+CloseBtn.Size = UDim2.new(0, 74, 0, 30)
+CloseBtn.Position = UDim2.new(0, 18, 0.5, -15)
+CloseBtn.BackgroundColor3 = Theme.CloseBg
+CloseBtn.Text = "Close"
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 12
+CloseBtn.TextColor3 = Theme.CloseText
+CloseBtn.AutoButtonColor = false
+CloseBtn.Parent = TopBar
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(1, 0)
+CloseCorner.Parent = CloseBtn
+
+local CloseScale = Instance.new("UIScale")
+CloseScale.Scale = 1
+CloseScale.Parent = CloseBtn
+
+CloseBtn.MouseEnter:Connect(function()
+    PlayTween(CloseBtn, Motion.Snap, { BackgroundColor3 = Theme.CloseHover })
+    PlayTween(CloseScale, Motion.Snap, { Scale = 1.04 })
+end)
+
+CloseBtn.MouseLeave:Connect(function()
+    PlayTween(CloseBtn, Motion.Snap, { BackgroundColor3 = Theme.CloseBg })
+    PlayTween(CloseScale, Motion.Snap, { Scale = 1.0 })
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    PlayTween(CloseScale, Motion.Snap, { Scale = 0.94 })
+    CloseScriptCompletely()
+end)
+
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Text = "CoderScripts"
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextSize = 20
 TitleLabel.TextColor3 = Theme.TextPrimary
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Position = UDim2.new(0, 24, 0, 0)
-TitleLabel.Size = UDim2.new(0.5, 0, 1, 0)
+TitleLabel.Position = UDim2.new(0, 102, 0, 0)
+TitleLabel.Size = UDim2.new(0.45, 0, 1, 0)
 TitleLabel.BackgroundTransparency = 1
 TitleLabel.Parent = TopBar
 
@@ -123,6 +317,7 @@ PagesContainer.Name = "PagesContainer"
 PagesContainer.Position = UDim2.new(0, 16, 0, 56)
 PagesContainer.Size = UDim2.new(1, -32, 1, -132)
 PagesContainer.BackgroundTransparency = 1
+PagesContainer.ClipsDescendants = true
 PagesContainer.Parent = MainFrame
 
 -- Material 3 Navigation Bar (Bottom)
@@ -148,11 +343,22 @@ NavLayout.Parent = NavBar
 -- UI Helper Functions
 local Pages = {}
 local NavButtons = {}
+local NavScales = {}
+local ActiveTabName = nil
+local TabOrder = { "Combat", "Visuals", "Player" }
+
+local function GetTabIndex(name)
+    for idx, tab in ipairs(TabOrder) do
+        if tab == name then return idx end
+    end
+    return 1
+end
 
 local function CreatePage(name)
     local page = Instance.new("ScrollingFrame")
     page.Name = name .. "Page"
     page.Size = UDim2.new(1, 0, 1, 0)
+    page.Position = UDim2.new(0, 0, 0, 0)
     page.BackgroundTransparency = 1
     page.BorderSizePixel = 0
     page.ScrollBarThickness = 3
@@ -171,6 +377,65 @@ local function CreatePage(name)
     return page
 end
 
+local function AnimateCardsEntrance(page)
+    local index = 0
+    for _, child in ipairs(page:GetChildren()) do
+        if child:IsA("Frame") then
+            index += 1
+            local scale = child:FindFirstChildOfClass("UIScale")
+            local targetPos = child:GetAttribute("BasePos")
+            if scale and targetPos then
+                scale.Scale = 0.96
+                child.Position = UDim2.new(targetPos.X.Scale, targetPos.X.Offset, targetPos.Y.Scale, targetPos.Y.Offset + 8)
+                task.delay((index - 1) * 0.035, function()
+                    if not ScriptClosed and page.Visible and child.Parent then
+                        PlayTween(scale, Motion.Decelerate, { Scale = 1 })
+                        PlayTween(child, Motion.Decelerate, { Position = targetPos })
+                    end
+                end)
+            end
+        end
+    end
+end
+
+local function SwitchTab(targetName)
+    if ScriptClosed or ActiveTabName == targetName then return end
+    local prevName = ActiveTabName
+    local direction = (GetTabIndex(targetName) >= GetTabIndex(prevName or "Combat")) and 1 or -1
+    ActiveTabName = targetName
+
+    for tabName, btn in pairs(NavButtons) do
+        local isSelected = (tabName == targetName)
+        PlayTween(btn, Motion.Decelerate, {
+            BackgroundColor3 = isSelected and Theme.SecondaryContainer or Theme.SurfaceContainer,
+            TextColor3 = isSelected and Theme.Primary or Theme.TextSecondary
+        })
+        if NavScales[tabName] then
+            PlayTween(NavScales[tabName], Motion.Snap, { Scale = isSelected and 1.03 or 1.0 })
+        end
+    end
+
+    local nextPage = Pages[targetName]
+    local prevPage = prevName and Pages[prevName]
+
+    if prevPage and prevPage ~= nextPage then
+        PlayTween(prevPage, Motion.Accelerate, { Position = UDim2.new(-direction * 0.14, 0, 0, 0) })
+        task.delay(0.16, function()
+            if not ScriptClosed and ActiveTabName ~= prevName and prevPage.Parent then
+                prevPage.Visible = false
+                prevPage.Position = UDim2.new(0, 0, 0, 0)
+            end
+        end)
+    end
+
+    if nextPage then
+        nextPage.Position = UDim2.new(direction * 0.18, 0, 0, 0)
+        nextPage.Visible = true
+        PlayTween(nextPage, Motion.TabSlide, { Position = UDim2.new(0, 0, 0, 0) })
+        AnimateCardsEntrance(nextPage)
+    end
+end
+
 local function CreateNavTab(name, isDefault)
     local btn = Instance.new("TextButton")
     btn.Name = name .. "Tab"
@@ -183,36 +448,63 @@ local function CreateNavTab(name, isDefault)
     btn.AutoButtonColor = false
     btn.Parent = NavBar
 
+    local btnScale = Instance.new("UIScale")
+    btnScale.Scale = isDefault and 1.03 or 1.0
+    btnScale.Parent = btn
+    NavScales[name] = btnScale
+
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(1, 0)
     corner.Parent = btn
 
     NavButtons[name] = btn
 
+    btn.MouseEnter:Connect(function()
+        if ScriptClosed or ActiveTabName == name then return end
+        PlayTween(btn, Motion.Snap, { BackgroundColor3 = Theme.SurfaceHigh })
+        PlayTween(btnScale, Motion.Snap, { Scale = 1.02 })
+    end)
+
+    btn.MouseLeave:Connect(function()
+        if ScriptClosed then return end
+        local isSelected = (ActiveTabName == name)
+        PlayTween(btn, Motion.Snap, {
+            BackgroundColor3 = isSelected and Theme.SecondaryContainer or Theme.SurfaceContainer
+        })
+        PlayTween(btnScale, Motion.Snap, { Scale = isSelected and 1.03 or 1.0 })
+    end)
+
     btn.MouseButton1Click:Connect(function()
-        for tabName, page in pairs(Pages) do
-            local active = (tabName == name)
-            page.Visible = active
-            TweenService:Create(NavButtons[tabName], TweenInfo.new(0.2), {
-                BackgroundColor3 = active and Theme.SecondaryContainer or Theme.SurfaceContainer,
-                TextColor3 = active and Theme.Primary or Theme.TextSecondary
-            }):Play()
-        end
+        if ScriptClosed then return end
+        PlayTween(btnScale, Motion.Snap, { Scale = 0.96 })
+        task.delay(0.08, function()
+            if ScriptClosed then return end
+            local isSelected = (ActiveTabName == name)
+            PlayTween(btnScale, Motion.Snap, { Scale = isSelected and 1.03 or 1.0 })
+        end)
+        SwitchTab(name)
     end)
 
     if isDefault then
+        ActiveTabName = name
         Pages[name].Visible = true
     end
 end
 
--- Component: Material 3 Toggle Card with Middle-Click Keybind
+-- Component: Material 3 Toggle Card with Middle-Click Keybind & Spring Switch
 local function AddToggle(page, id, title, desc, defaultState, callback)
     local card = Instance.new("Frame")
     card.Name = id
     card.Size = UDim2.new(1, 0, 0, 62)
+    card.Position = UDim2.new(0, 0, 0, 0)
+    card:SetAttribute("BasePos", card.Position)
     card.BackgroundColor3 = Theme.SurfaceContainer
     card.BorderSizePixel = 0
     card.Parent = page
+
+    local cardScale = Instance.new("UIScale")
+    cardScale.Scale = 1
+    cardScale.Parent = card
 
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 16)
@@ -252,7 +544,6 @@ local function AddToggle(page, id, title, desc, defaultState, callback)
     bindBadge.BackgroundTransparency = 1
     bindBadge.Parent = card
 
-    -- Material 3 Switch
     local switchBg = Instance.new("TextButton")
     switchBg.Text = ""
     switchBg.AutoButtonColor = false
@@ -260,6 +551,10 @@ local function AddToggle(page, id, title, desc, defaultState, callback)
     switchBg.Position = UDim2.new(1, -66, 0.5, -14)
     switchBg.BackgroundColor3 = defaultState and Theme.Primary or Theme.SurfaceHigh
     switchBg.Parent = card
+
+    local switchScale = Instance.new("UIScale")
+    switchScale.Scale = 1
+    switchScale.Parent = switchBg
 
     local switchCorner = Instance.new("UICorner")
     switchCorner.CornerRadius = UDim.new(1, 0)
@@ -283,15 +578,22 @@ local function AddToggle(page, id, title, desc, defaultState, callback)
     local state = defaultState
 
     local function SetState(newState)
+        if ScriptClosed then return end
         state = newState
-        TweenService:Create(switchBg, TweenInfo.new(0.2), {
+        PlayTween(switchBg, Motion.Decelerate, {
             BackgroundColor3 = state and Theme.Primary or Theme.SurfaceHigh
-        }):Play()
-        TweenService:Create(knob, TweenInfo.new(0.2), {
+        })
+        PlayTween(knob, Motion.Expressive, {
             Size = state and UDim2.new(0, 20, 0, 20) or UDim2.new(0, 14, 0, 14),
             Position = state and UDim2.new(1, -24, 0.5, -10) or UDim2.new(0, 6, 0.5, -7),
             BackgroundColor3 = state and Theme.OnPrimary or Theme.TextSecondary
-        }):Play()
+        })
+        PlayTween(switchScale, Motion.Snap, { Scale = 1.08 })
+        task.delay(0.1, function()
+            if not ScriptClosed then
+                PlayTween(switchScale, Motion.Snap, { Scale = 1.0 })
+            end
+        end)
         switchStroke.Thickness = state and 0 or 1.5
         callback(state)
     end
@@ -300,33 +602,42 @@ local function AddToggle(page, id, title, desc, defaultState, callback)
         SetState(not state)
     end)
 
-    -- Hover tracking for Middle-Click Keybind
     card.MouseEnter:Connect(function()
+        if ScriptClosed then return end
         HoveredFeature = {
             Id = id,
             Badge = bindBadge,
             Toggle = function() SetState(not state) end
         }
-        TweenService:Create(card, TweenInfo.new(0.15), { BackgroundColor3 = Theme.SurfaceHigh }):Play()
+        PlayTween(card, Motion.Snap, { BackgroundColor3 = Theme.SurfaceHigh })
+        PlayTween(cardScale, Motion.Snap, { Scale = 1.01 })
     end)
 
     card.MouseLeave:Connect(function()
+        if ScriptClosed then return end
         if HoveredFeature and HoveredFeature.Id == id then
             HoveredFeature = nil
         end
-        TweenService:Create(card, TweenInfo.new(0.15), { BackgroundColor3 = Theme.SurfaceContainer }):Play()
+        PlayTween(card, Motion.Snap, { BackgroundColor3 = Theme.SurfaceContainer })
+        PlayTween(cardScale, Motion.Snap, { Scale = 1.0 })
     end)
 
     return SetState
 end
 
--- Component: Material 3 Slider Card
+-- Component: Material 3 Slider Card with Smooth Track & Thumb Animation
 local function AddSlider(page, title, minVal, maxVal, defaultVal, callback)
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, 0, 0, 66)
+    card.Position = UDim2.new(0, 0, 0, 0)
+    card:SetAttribute("BasePos", card.Position)
     card.BackgroundColor3 = Theme.SurfaceContainer
     card.BorderSizePixel = 0
     card.Parent = page
+
+    local cardScale = Instance.new("UIScale")
+    cardScale.Scale = 1
+    cardScale.Parent = card
 
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 16)
@@ -366,8 +677,9 @@ local function AddSlider(page, title, minVal, maxVal, defaultVal, callback)
     trackCorner.CornerRadius = UDim.new(1, 0)
     trackCorner.Parent = track
 
-    local fill = Instance.new("Frame")
     local initPct = (defaultVal - minVal) / (maxVal - minVal)
+
+    local fill = Instance.new("Frame")
     fill.Size = UDim2.new(initPct, 0, 1, 0)
     fill.BackgroundColor3 = Theme.Primary
     fill.Parent = track
@@ -376,34 +688,62 @@ local function AddSlider(page, title, minVal, maxVal, defaultVal, callback)
     fillCorner.CornerRadius = UDim.new(1, 0)
     fillCorner.Parent = fill
 
+    local thumb = Instance.new("Frame")
+    thumb.Size = UDim2.new(0, 14, 0, 14)
+    thumb.AnchorPoint = Vector2.new(0.5, 0.5)
+    thumb.Position = UDim2.new(initPct, 0, 0.5, 0)
+    thumb.BackgroundColor3 = Theme.Primary
+    thumb.Parent = track
+
+    local thumbCorner = Instance.new("UICorner")
+    thumbCorner.CornerRadius = UDim.new(1, 0)
+    thumbCorner.Parent = thumb
+
     local dragging = false
 
     local function UpdateSlider(input)
+        if ScriptClosed then return end
         local relX = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
         local value = math.floor(minVal + (maxVal - minVal) * relX)
-        fill.Size = UDim2.new(relX, 0, 1, 0)
+        PlayTween(fill, Motion.Snap, { Size = UDim2.new(relX, 0, 1, 0) })
+        PlayTween(thumb, Motion.Snap, { Position = UDim2.new(relX, 0, 0.5, 0) })
         valLbl.Text = tostring(value)
         callback(value)
     end
 
+    card.MouseEnter:Connect(function()
+        if not ScriptClosed then
+            PlayTween(card, Motion.Snap, { BackgroundColor3 = Theme.SurfaceHigh })
+        end
+    end)
+
+    card.MouseLeave:Connect(function()
+        if not ScriptClosed and not dragging then
+            PlayTween(card, Motion.Snap, { BackgroundColor3 = Theme.SurfaceContainer })
+        end
+    end)
+
     track.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        if not ScriptClosed and input.UserInputType == Enum.UserInputType.MouseButton1 then
             dragging = true
+            PlayTween(thumb, Motion.Snap, { Size = UDim2.new(0, 18, 0, 18) })
             UpdateSlider(input)
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+    TrackConnection(UserInputService.InputChanged:Connect(function(input)
+        if not ScriptClosed and dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
             UpdateSlider(input)
         end
-    end)
+    end))
 
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+    TrackConnection(UserInputService.InputEnded:Connect(function(input)
+        if not ScriptClosed and input.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
             dragging = false
+            PlayTween(thumb, Motion.Snap, { Size = UDim2.new(0, 14, 0, 14) })
+            PlayTween(card, Motion.Snap, { BackgroundColor3 = Theme.SurfaceContainer })
         end
-    end)
+    end))
 end
 
 -- Build Pages & Bottom Navigation
@@ -459,26 +799,24 @@ AddSlider(PlayerPage, "Сила прыжка (JumpPower)", 50, 200, 85, function
 end)
 
 -- Keybind Input Handling (Hover + Middle Mouse Button -> Press Key)
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    -- Toggle GUI visibility with RightShift
+TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if ScriptClosed then return end
+
     if input.KeyCode == Enum.KeyCode.RightShift then
-        MainFrame.Visible = not MainFrame.Visible
+        SetGuiVisible(not isGuiOpen)
         return
     end
 
-    -- Start listening for keybind when Middle Mouse Button is clicked while hovering a feature
     if input.UserInputType == Enum.UserInputType.MouseButton3 and HoveredFeature then
         BindingTarget = HoveredFeature
         BindingTarget.Badge.Text = "[Press Key...]"
-        BindingTarget.Badge.TextColor3 = Theme.Primary
+        PlayTween(BindingTarget.Badge, Motion.Snap, { TextColor3 = Theme.Primary })
         return
     end
 
-    -- Capture next keyboard key for binding
     if BindingTarget and input.UserInputType == Enum.UserInputType.Keyboard then
         local key = input.KeyCode
         if key == Enum.KeyCode.Escape or key == Enum.KeyCode.Backspace then
-            -- Unbind
             for k, fn in pairs(KeybindCallbacks) do
                 if fn == BindingTarget.Toggle then
                     KeybindCallbacks[k] = nil
@@ -486,7 +824,6 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
             end
             BindingTarget.Badge.Text = "[None]"
         else
-            -- Remove old key bound to this toggle
             for k, fn in pairs(KeybindCallbacks) do
                 if fn == BindingTarget.Toggle then
                     KeybindCallbacks[k] = nil
@@ -495,26 +832,26 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
             KeybindCallbacks[key] = BindingTarget.Toggle
             BindingTarget.Badge.Text = "[" .. key.Name .. "]"
         end
-        BindingTarget.Badge.TextColor3 = Theme.TextSecondary
+        PlayTween(BindingTarget.Badge, Motion.Snap, { TextColor3 = Theme.TextSecondary })
         BindingTarget = nil
         return
     end
 
-    -- Execute bound feature
     if not gameProcessed and input.UserInputType == Enum.UserInputType.Keyboard then
         local action = KeybindCallbacks[input.KeyCode]
         if action then
             action()
         end
     end
-end)
+end))
 
 -- ==========================================
 -- CORE LOGIC: KillAura, ESP, Movement
 -- ==========================================
 
 -- 1. Movement Loop (Speed & Jump)
-RunService.Heartbeat:Connect(function()
+TrackConnection(RunService.Heartbeat:Connect(function()
+    if ScriptClosed then return end
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
@@ -526,11 +863,12 @@ RunService.Heartbeat:Connect(function()
             hum.JumpPower = Config.Movement.JumpPower
         end
     end
-end)
+end))
 
 -- 2. KillAura Loop
 task.spawn(function()
-    while task.wait(Config.KillAura.Delay) do
+    while not ScriptClosed and task.wait(Config.KillAura.Delay) do
+        if ScriptClosed then break end
         if not Config.KillAura.Enabled then continue end
 
         local myChar = LocalPlayer.Character
@@ -540,6 +878,7 @@ task.spawn(function()
         local tool = myChar:FindFirstChildOfClass("Tool")
 
         for _, plr in ipairs(Players:GetPlayers()) do
+            if ScriptClosed then break end
             if plr ~= LocalPlayer and plr.Character then
                 local targetRoot = plr.Character:FindFirstChild("HumanoidRootPart")
                 local targetHum = plr.Character:FindFirstChildOfClass("Humanoid")
@@ -547,19 +886,16 @@ task.spawn(function()
                 if targetRoot and targetHum and targetHum.Health > 0 then
                     local dist = (myRoot.Position - targetRoot.Position).Magnitude
                     if dist <= Config.KillAura.Range then
-                        -- Activate equipped melee/weapon tool
                         if tool then
                             tool:Activate()
                         end
 
-                        -- Fire touch interest on target limbs if tool has a Handle
                         local handle = tool and tool:FindFirstChild("Handle")
                         if handle and firetouchinterest then
                             firetouchinterest(handle, targetRoot, 0)
                             firetouchinterest(handle, targetRoot, 1)
                         end
 
-                        -- Attempt common Prison RP melee remotes if present
                         local hitRemote = (tool and tool:FindFirstChildWhichIsA("RemoteEvent", true))
                             or game:GetService("ReplicatedStorage"):FindFirstChild("MeleeEvent", true)
                             or game:GetService("ReplicatedStorage"):FindFirstChild("DamageEvent", true)
@@ -576,20 +912,31 @@ task.spawn(function()
     end
 end)
 
--- 3. ESP System (Dealers / Black Market, Guards, Prisoners)
+-- 3. Optimized ESP System (No Workspace:GetDescendants() stutter, safe Highlight budget)
 local EspFolder = Instance.new("Folder")
 EspFolder.Name = "CoderScripts_ESP"
 EspFolder.Parent = GuiParent
 
+local MAX_HIGHLIGHTS = 24
+local MAX_ESP_DISTANCE = 450
+local NpcCandidates = {}
+
+local function IsDealerName(nameLower)
+    return nameLower:find("dealer") ~= nil
+        or nameLower:find("black") ~= nil
+        or nameLower:find("market") ~= nil
+        or nameLower:find("дилер") ~= nil
+        or nameLower:find("торговец") ~= nil
+end
+
 local function ClassifyTarget(model)
+    if not model or not model.Parent then return nil, nil end
     local nameLower = model.Name:lower()
 
-    -- Check Black Market / Weapon Dealer NPCs
-    if nameLower:find("dealer") or nameLower:find("black") or nameLower:find("market") or nameLower:find("дилер") or nameLower:find("торговец") then
+    if IsDealerName(nameLower) then
         return "Dealer", "Черный рынок"
     end
 
-    -- Check if model belongs to a Player
     local plr = Players:GetPlayerFromCharacter(model)
     if plr then
         local teamName = (plr.Team and plr.Team.Name:lower()) or ""
@@ -598,9 +945,10 @@ local function ClassifyTarget(model)
         elseif teamName:find("prisoner") or teamName:find("inmate") or teamName:find("criminal") or teamName:find("заключ") then
             return "Prisoner", plr.Name .. " [Заключённый]"
         else
-            -- Fallback check by backpack/character items
-            local hasTaserOrCuffs = plr.Backpack:FindFirstChild("Handcuffs") or plr.Backpack:FindFirstChild("Taser")
-                or model:FindFirstChild("Handcuffs") or model:FindFirstChild("Taser")
+            local bp = plr:FindFirstChild("Backpack")
+            local hasTaserOrCuffs = (bp and (bp:FindFirstChild("Handcuffs") or bp:FindFirstChild("Taser")))
+                or model:FindFirstChild("Handcuffs")
+                or model:FindFirstChild("Taser")
             if hasTaserOrCuffs then
                 return "Guard", plr.Name .. " [Охрана]"
             end
@@ -611,100 +959,181 @@ local function ClassifyTarget(model)
     return nil, nil
 end
 
-local ActiveEspObjects = {}
-
-local function ClearEsp()
-    for _, obj in pairs(ActiveEspObjects) do
-        if obj.Highlight then obj.Highlight:Destroy() end
-        if obj.Billboard then obj.Billboard:Destroy() end
-    end
-    table.clear(ActiveEspObjects)
-end
-
-local function UpdateEspForModel(model)
-    if model == LocalPlayer.Character then return end
-    local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head") or model.PrimaryPart
-    if not root then return end
-
-    local role, labelText = ClassifyTarget(model)
-    if not role then return end
-
-    local shouldShow = (role == "Dealer" and Config.Esp.Dealers)
-        or (role == "Guard" and Config.Esp.Guards)
-        or (role == "Prisoner" and Config.Esp.Prisoners)
-
-    if not shouldShow then
-        if ActiveEspObjects[model] then
-            ActiveEspObjects[model].Highlight:Destroy()
-            ActiveEspObjects[model].Billboard:Destroy()
-            ActiveEspObjects[model] = nil
+local function RefreshNpcCandidates()
+    table.clear(NpcCandidates)
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+            if IsDealerName(obj.Name:lower()) or obj:FindFirstChildOfClass("Humanoid") then
+                table.insert(NpcCandidates, obj)
+            end
+        elseif obj:IsA("Folder") then
+            local fName = obj.Name:lower()
+            if fName:find("npc") or fName:find("dealer") or fName:find("market") or fName:find("bot") then
+                for _, child in ipairs(obj:GetDescendants()) do
+                    if child:IsA("Model") and not Players:GetPlayerFromCharacter(child) then
+                        if IsDealerName(child.Name:lower()) or child:FindFirstChildOfClass("Humanoid") then
+                            table.insert(NpcCandidates, child)
+                        end
+                    end
+                end
+            end
         end
-        return
-    end
-
-    local color = Theme.Colors[role]
-
-    if not ActiveEspObjects[model] then
-        local hl = Instance.new("Highlight")
-        hl.FillColor = color
-        hl.OutlineColor = Color3.new(1, 1, 1)
-        hl.FillTransparency = 0.55
-        hl.OutlineTransparency = 0.1
-        hl.Adornee = model
-        hl.Parent = EspFolder
-
-        local bb = Instance.new("BillboardGui")
-        bb.Size = UDim2.new(0, 160, 0, 32)
-        bb.StudsOffset = Vector3.new(0, 3.2, 0)
-        bb.AlwaysOnTop = true
-        bb.Adornee = root
-        bb.Parent = EspFolder
-
-        local txt = Instance.new("TextLabel")
-        txt.Size = UDim2.new(1, 0, 1, 0)
-        txt.BackgroundTransparency = 1
-        txt.Font = Enum.Font.GothamBold
-        txt.TextSize = 13
-        txt.TextColor3 = color
-        txt.TextStrokeTransparency = 0.3
-        txt.Text = labelText
-        txt.Parent = bb
-
-        ActiveEspObjects[model] = { Highlight = hl, Billboard = bb, Label = txt }
-    else
-        ActiveEspObjects[model].Highlight.FillColor = color
-        ActiveEspObjects[model].Label.TextColor3 = color
-        ActiveEspObjects[model].Label.Text = labelText
     end
 end
+
+TrackConnection(Workspace.ChildAdded:Connect(function(obj)
+    if ScriptClosed then return end
+    if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+        if IsDealerName(obj.Name:lower()) or obj:FindFirstChildOfClass("Humanoid") then
+            table.insert(NpcCandidates, obj)
+        end
+    end
+end))
 
 task.spawn(function()
-    while task.wait(0.75) do
+    local scanTick = 0
+    while not ScriptClosed and task.wait(0.25) do
+        if ScriptClosed then break end
         if not Config.Esp.Enabled then
-            ClearEsp()
+            ClearAllEsp()
             continue
         end
 
-        -- Cleanup destroyed models
-        for model, objs in pairs(ActiveEspObjects) do
-            if not model or not model.Parent then
-                objs.Highlight:Destroy()
-                objs.Billboard:Destroy()
-                ActiveEspObjects[model] = nil
-            end
+        scanTick += 1
+        if scanTick % 12 == 1 then
+            RefreshNpcCandidates()
         end
 
-        -- Scan Players
+        local myChar = LocalPlayer.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local myPos = myRoot and myRoot.Position
+
+        local candidates = {}
+        local seen = {}
+
         for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer and plr.Character then
-                UpdateEspForModel(plr.Character)
+            if plr ~= LocalPlayer and plr.Character and not seen[plr.Character] then
+                seen[plr.Character] = true
+                table.insert(candidates, plr.Character)
             end
         end
 
-        -- Scan Workspace NPCs (Black Market / Weapon Dealers)
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") and not Players:GetPlayerFromCharacter(obj) then
-                UpdateEspForModel(obj)
+        for i = #NpcCandidates, 1, -1 do
+            local npc = NpcCandidates[i]
+            if not npc or not npc.Parent then
+                table.remove(NpcCandidates, i)
+            elseif not seen[npc] then
+                seen[npc] = true
+                table.insert(candidates, npc)
+            end
+        end
+
+        for model in pairs(ActiveEspObjects) do
+            if not seen[model] or not model.Parent then
+                DestroyEspEntry(model)
+            end
+        end
+
+        local ranked = {}
+        for _, model in ipairs(candidates) do
+            local root = model:FindFirstChild("HumanoidRootPart")
+                or model:FindFirstChild("Head")
+                or model.PrimaryPart
+                or model:FindFirstChildWhichIsA("BasePart")
+
+            if root then
+                local role, baseLabel = ClassifyTarget(model)
+                local allowed = role and (
+                    (role == "Dealer" and Config.Esp.Dealers)
+                    or (role == "Guard" and Config.Esp.Guards)
+                    or (role == "Prisoner" and Config.Esp.Prisoners)
+                )
+
+                if allowed then
+                    local dist = myPos and (myPos - root.Position).Magnitude or 0
+                    if dist <= MAX_ESP_DISTANCE then
+                        table.insert(ranked, {
+                            Model = model,
+                            Root = root,
+                            Role = role,
+                            BaseLabel = baseLabel,
+                            Dist = math.floor(dist)
+                        })
+                    else
+                        DestroyEspEntry(model)
+                    end
+                else
+                    DestroyEspEntry(model)
+                end
+            else
+                DestroyEspEntry(model)
+            end
+        end
+
+        table.sort(ranked, function(a, b)
+            return a.Dist < b.Dist
+        end)
+
+        local highlightCount = 0
+        for _, item in ipairs(ranked) do
+            if ScriptClosed then break end
+            local model = item.Model
+            local color = Theme.Colors[item.Role]
+            local labelText = string.format("%s [%dm]", item.BaseLabel, item.Dist)
+            local entry = ActiveEspObjects[model]
+
+            if not entry then
+                local bb = Instance.new("BillboardGui")
+                bb.Name = "EspTag"
+                bb.Size = UDim2.new(0, 180, 0, 28)
+                bb.StudsOffset = Vector3.new(0, 3.0, 0)
+                bb.AlwaysOnTop = true
+                bb.MaxDistance = MAX_ESP_DISTANCE
+                bb.Adornee = item.Root
+                bb.Parent = EspFolder
+
+                local txt = Instance.new("TextLabel")
+                txt.Size = UDim2.new(1, 0, 1, 0)
+                txt.BackgroundTransparency = 1
+                txt.Font = Enum.Font.GothamBold
+                txt.TextSize = 13
+                txt.TextColor3 = color
+                txt.TextStrokeTransparency = 0.25
+                txt.Text = labelText
+                txt.Parent = bb
+
+                entry = {
+                    Highlight = nil,
+                    Billboard = bb,
+                    Label = txt
+                }
+                ActiveEspObjects[model] = entry
+            else
+                entry.Billboard.Adornee = item.Root
+                entry.Label.TextColor3 = color
+                entry.Label.Text = labelText
+            end
+
+            if highlightCount < MAX_HIGHLIGHTS then
+                highlightCount += 1
+                if not entry.Highlight then
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "EspHighlight"
+                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    hl.FillColor = color
+                    hl.OutlineColor = Color3.new(1, 1, 1)
+                    hl.FillTransparency = 0.55
+                    hl.OutlineTransparency = 0.1
+                    hl.Adornee = model
+                    hl.Parent = EspFolder
+                    entry.Highlight = hl
+                else
+                    entry.Highlight.Adornee = model
+                    entry.Highlight.FillColor = color
+                end
+            elseif entry.Highlight then
+                entry.Highlight:Destroy()
+                entry.Highlight = nil
             end
         end
     end
