@@ -1,7 +1,5 @@
 -- CoderScripts | PRISON RP (PlaceId: 81223687051453)
--- Material 3 / Material You Dark Click GUI + Device Selector (PC / Mobile) + Middle-Click Keybind Capture
--- Note: Exact RemoteEvent names, dealer NPC/model names, and team names in PRISON RP
--- can vary by place build; fallback heuristics are included for ESP, KillAura, and movement.
+-- Safe Executor Launch + Material 3 Dark Click GUI + PC/Phone Mode + Middle-Click Keybind
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,12 +7,49 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
 
 local PLACE_ID = 81223687051453
-local LocalPlayer = Players.LocalPlayer
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
--- Material 3 Dark Color Tokens
+local function safeGetGuiParent()
+    local gethuiFn = (typeof(getgenv) == "function" and getgenv().gethui) or rawget(_G, "gethui") or gethui
+    if typeof(gethuiFn) == "function" then
+        local ok, res = pcall(gethuiFn)
+        if ok and res then
+            return res
+        end
+    end
+
+    local okCore, coreGui = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if okCore and coreGui then
+        local okTest = pcall(function()
+            local probe = Instance.new("Folder")
+            probe.Name = "CS_Probe"
+            probe.Parent = coreGui
+            probe:Destroy()
+        end)
+        if okTest then
+            return coreGui
+        end
+    end
+
+    local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+    return playerGui
+end
+
+local GuiParent = safeGetGuiParent()
+if not GuiParent then
+    warn("[CoderScripts] Не удалось найти контейнер для GUI")
+    return
+end
+
+local existingGui = GuiParent:FindFirstChild("CoderScripts_PrisonRP")
+if existingGui then
+    pcall(function() existingGui:Destroy() end)
+end
+
 local M3 = {
     Background = Color3.fromRGB(14, 14, 18),
     Surface = Color3.fromRGB(20, 20, 26),
@@ -33,8 +68,6 @@ local M3 = {
     OnSurfaceVariant = Color3.fromRGB(202, 196, 208),
     Outline = Color3.fromRGB(147, 143, 153),
     OutlineVariant = Color3.fromRGB(73, 69, 79),
-    Success = Color3.fromRGB(129, 201, 149),
-    Danger = Color3.fromRGB(242, 184, 181),
 }
 
 local function detectInitialDevice()
@@ -44,9 +77,8 @@ local function detectInitialDevice()
     return "PC"
 end
 
--- Runtime State
 local State = {
-    DeviceMode = detectInitialDevice(), -- "PC" or "Mobile"
+    DeviceMode = detectInitialDevice(),
     GuiVisible = true,
     ActiveTab = "Combat",
     KillAura = false,
@@ -62,31 +94,11 @@ local State = {
 }
 
 local Features = {}
-local Binds = {} -- [featureKey] = Enum.KeyCode
+local Binds = {}
 local HoveringFeatureKey = nil
 local AwaitingKeyForFeature = nil
 local LastAttackTime = 0
-local EspEntries = {} -- [instance] = { Highlight, Billboard, TextLabel }
-
--- Parent GUI safely for Roblox executors
-local function getGuiParent()
-    local ok, parent = pcall(function()
-        if typeof(gethui) == "function" then
-            return gethui()
-        end
-        return CoreGui
-    end)
-    if ok and parent then
-        return parent
-    end
-    return LocalPlayer:WaitForChild("PlayerGui")
-end
-
--- Clean up previous instance if re-executed
-local existingGui = getGuiParent():FindFirstChild("CoderScripts_PrisonRP")
-if existingGui then
-    existingGui:Destroy()
-end
+local EspEntries = {}
 
 local function makeCorner(inst, radius)
     local c = Instance.new("UICorner")
@@ -115,13 +127,8 @@ local function makePadding(inst, top, bottom, left, right)
     return p
 end
 
-local function tween(inst, time, props, style, dir)
-    local info = TweenInfo.new(
-        time or 0.18,
-        style or Enum.EasingStyle.Quint,
-        dir or Enum.EasingDirection.Out
-    )
-    local tw = TweenService:Create(inst, info, props)
+local function tween(inst, time, props)
+    local tw = TweenService:Create(inst, TweenInfo.new(time or 0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
     tw:Play()
     return tw
 end
@@ -141,15 +148,14 @@ local function getRootPart(char)
     return char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
 end
 
--- ScreenGui Setup
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "CoderScripts_PrisonRP"
 ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.DisplayOrder = 999999
-ScreenGui.Parent = getGuiParent()
+ScreenGui.Parent = GuiParent
 
--- Mobile Floating Toggle Button (shown when DeviceMode == "Mobile" or GUI is hidden on Mobile)
 local MobileFloatBtn = Instance.new("TextButton")
 MobileFloatBtn.Name = "MobileToggleBtn"
 MobileFloatBtn.Size = UDim2.new(0, 56, 0, 56)
@@ -177,7 +183,6 @@ MainFrame.Parent = ScreenGui
 makeCorner(MainFrame, 28)
 makeStroke(MainFrame, M3.OutlineVariant, 1.2, 0.25)
 
--- Dragging support via Top Bar (Mouse + Touch)
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
 TopBar.Size = UDim2.new(1, 0, 0, 58)
@@ -220,7 +225,6 @@ SubLabel.TextColor3 = M3.OnSurfaceVariant
 SubLabel.Text = (game.PlaceId == PLACE_ID and "PRISON RP  •  " or "Place " .. tostring(game.PlaceId) .. "  •  ") .. "MMB + Key = Bind"
 SubLabel.Parent = TopBar
 
--- Device Selector Switch (PC / Mobile) in Top Bar
 local DeviceSelector = Instance.new("Frame")
 DeviceSelector.Name = "DeviceSelector"
 DeviceSelector.Size = UDim2.new(0, 124, 0, 32)
@@ -270,11 +274,7 @@ makeStroke(HideButton, M3.OutlineVariant, 1, 0.35)
 local function setGuiVisible(visible)
     State.GuiVisible = visible
     MainFrame.Visible = visible
-    if State.DeviceMode == "Mobile" then
-        MobileFloatBtn.Visible = not visible
-    else
-        MobileFloatBtn.Visible = false
-    end
+    MobileFloatBtn.Visible = (State.DeviceMode == "Mobile" and not visible)
 end
 
 HideButton.MouseButton1Click:Connect(function()
@@ -285,7 +285,6 @@ MobileFloatBtn.MouseButton1Click:Connect(function()
     setGuiVisible(true)
 end)
 
--- Draggable logic (MouseButton1 and Touch)
 do
     local dragging = false
     local dragInput, dragStart, startPos
@@ -323,7 +322,6 @@ do
     end)
 end
 
--- Content Area (between TopBar and Bottom Navigation Bar)
 local ContentArea = Instance.new("Frame")
 ContentArea.Name = "ContentArea"
 ContentArea.Size = UDim2.new(1, -24, 1, -138)
@@ -331,7 +329,6 @@ ContentArea.Position = UDim2.new(0, 12, 0, 64)
 ContentArea.BackgroundTransparency = 1
 ContentArea.Parent = MainFrame
 
--- Bottom Material 3 Navigation Bar
 local BottomNav = Instance.new("Frame")
 BottomNav.Name = "BottomNav"
 BottomNav.Size = UDim2.new(1, 0, 0, 72)
@@ -374,7 +371,6 @@ NavLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 NavLayout.Padding = UDim.new(0, 8)
 NavLayout.Parent = NavRow
 
--- Pages & Bottom Department Buttons
 local Pages = {}
 local NavButtons = {}
 local FeatureCards = {}
@@ -444,7 +440,6 @@ local function selectDepartment(id)
     end
 end
 
--- Feature Card Builder (Supports Toggle + Value Adjuster + Hover + Middle-Click Bind + Device Scaling)
 local function createFeatureCard(opts)
     local hasValue = opts.valueConfig ~= nil
     local card = Instance.new("Frame")
@@ -486,7 +481,6 @@ local function createFeatureCard(opts)
     subLbl.Text = opts.subtitle
     subLbl.Parent = hitBtn
 
-    -- Bind Badge Pill (PC mode)
     local bindBadge = Instance.new("TextLabel")
     bindBadge.Size = UDim2.new(0, 46, 0, 24)
     bindBadge.Position = UDim2.new(1, -118, 0, 21)
@@ -499,7 +493,6 @@ local function createFeatureCard(opts)
     makeCorner(bindBadge, 12)
     makeStroke(bindBadge, M3.OutlineVariant, 1, 0.4)
 
-    -- Material 3 Switch
     local isOn = opts.initialState or false
 
     local switchTrack = Instance.new("Frame")
@@ -585,4 +578,19 @@ local function createFeatureCard(opts)
         plusBtn.TextColor3 = M3.OnSurface
         plusBtn.Text = "+"
         plusBtn.Parent = valRow
-        makeCorner(plusBtn, 
+        makeCorner(plusBtn, 12)
+
+        local function refreshValueText()
+            valLabel.Text = vc.label .. ": " .. tostring(vc.getValue())
+        end
+
+        minusBtn.MouseButton1Click:Connect(function()
+            local nextVal = math.clamp(vc.getValue() - vc.step, vc.min, vc.max)
+            vc.setValue(nextVal)
+            refreshValueText()
+        end)
+
+        plusBtn.MouseButton1Click:Connect(function()
+            local nextVal = math.clamp(vc.getValue() + vc.step, vc.min, vc.max)
+            vc.setValue(nextVal)
+      
